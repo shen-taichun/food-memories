@@ -1324,7 +1324,7 @@ button, input, select, textarea {
         <div>
           <span class="stamp">CHECK-IN · 01</span>
           <h2 class="stage-title">報到處：填寫你的學習單資料</h2>
-          <p class="stage-sub">先寫下班級、座號與姓名，系統會自動幫你保存每一步的作答進度，最後直接整合成 A4 學習單與老師用的 CSV 表格。</p>
+          <p class="stage-sub">先寫下班級、座號與學號，系統會自動幫你保存每一步的作答進度，最後直接整合成 A4 學習單與老師用的 CSV 表格。</p>
         </div>
       </div>
 
@@ -1338,8 +1338,8 @@ button, input, select, textarea {
           <input type="text" id="input-seat" class="text-input" placeholder="例如：05" oninput="updateStudentField('seatNo', this.value)">
         </div>
         <div class="field-group">
-          <label class="field-label" for="input-name">姓名 <span class="field-hint">必填</span></label>
-          <input type="text" id="input-name" class="text-input" placeholder="請輸入真實姓名" oninput="updateStudentField('studentName', this.value)">
+          <label class="field-label" for="input-student-id">學號 <span class="field-hint">必填</span></label>
+          <input type="text" id="input-student-id" class="text-input" placeholder="請輸入學號" oninput="updateStudentField('studentId', this.value)">
         </div>
         <div class="field-group">
           <label class="field-label" for="input-date">作答日期</label>
@@ -1887,7 +1887,7 @@ let appState = createDefaultState();
 function createDefaultState() {
   const todayStr = new Date().toISOString().slice(0, 10);
   return {
-    student: { className: ``, seatNo: ``, studentName: ``, date: todayStr, hungerMood: `` },
+    student: { className: ``, seatNo: ``, studentId: ``, date: todayStr, hungerMood: `` },
     motives: [],
     motiveText: ``,
     tokenId: `sun`,
@@ -1967,7 +1967,7 @@ document.addEventListener('DOMContentLoaded', async function() {
 function syncInputsFromState() {
   setInputVal('input-class', appState.student.className);
   setInputVal('input-seat', appState.student.seatNo);
-  setInputVal('input-name', appState.student.studentName);
+  setInputVal('input-student-id', appState.student.studentId);
   setInputVal('input-date', appState.student.date);
   setInputVal('input-motive-text', appState.motiveText);
   setInputVal('s1-food', appState.sentences.s1Food);
@@ -2024,7 +2024,7 @@ function goToStage(stageNum) {
 
 function getStageCompletion() {
   const s = appState;
-  const c1 = Boolean(s.student.className.trim() && s.student.seatNo.trim() && s.student.studentName.trim());
+  const c1 = Boolean(s.student.className.trim() && s.student.seatNo.trim() && s.student.studentId.trim());
   const c2 = Boolean(s.motives.length > 0 || s.motiveText.trim().length > 0);
   const c3 = Boolean((s.scenarios.sc1.cardId || s.scenarios.sc1.customFood) && (s.scenarios.sc2.cardId || s.scenarios.sc2.customFood) && (s.scenarios.sc3.cardId || s.scenarios.sc3.customFood));
   const c4 = Boolean(s.sentences.s1Food.trim() && s.sentences.s2Emotion.trim() && s.sentences.s2Food.trim());
@@ -2595,7 +2595,7 @@ function renderWorksheet() {
     metaGrid.innerHTML = `
       <div class="ws-meta-cell"><span class="ws-meta-k">班級 CLASS</span><span class="ws-meta-v">${escapeHtml(s.student.className || '未填寫')}</span></div>
       <div class="ws-meta-cell"><span class="ws-meta-k">座號 NO.</span><span class="ws-meta-v">${escapeHtml(s.student.seatNo || '未填寫')}</span></div>
-      <div class="ws-meta-cell"><span class="ws-meta-k">姓名 NAME</span><span class="ws-meta-v">${escapeHtml(s.student.studentName || '未填寫')}</span></div>
+      <div class="ws-meta-cell"><span class="ws-meta-k">學號 STUDENT ID</span><span class="ws-meta-v">${escapeHtml(s.student.studentId || '未填寫')}</span></div>
       <div class="ws-meta-cell"><span class="ws-meta-k">課前狀態 MOOD</span><span class="ws-meta-v">${escapeHtml(s.student.hungerMood || '未選')}</span></div>
       <div class="ws-meta-cell"><span class="ws-meta-k">日期 DATE</span><span class="ws-meta-v">${escapeHtml(s.student.date || '')}</span></div>
     `;
@@ -2696,7 +2696,7 @@ function exportCSV() {
   const s = appState;
   const tk = getActiveToken();
   const headers = [
-    `班級`, `座號`, `姓名`, `作答日期`, `課前肚子狀態`,
+    `班級`, `座號`, `學號`, `作答日期`, `課前肚子狀態`,
     `吃的動機標籤`, `吃的動機文字`, `代表指示物`,
     `情境一食物`, `情境一理由`,
     `情境二食物`, `情境二理由`,
@@ -2714,7 +2714,7 @@ function exportCSV() {
   }).join(' | ');
 
   const row = [
-    s.student.className, s.student.seatNo, s.student.studentName, s.student.date, s.student.hungerMood,
+    s.student.className, s.student.seatNo, s.student.studentId, s.student.date, s.student.hungerMood,
     s.motives.join('、'), s.motiveText, tk.name,
     getFoodDisplayName(s.scenarios.sc1), s.scenarios.sc1.reason,
     getFoodDisplayName(s.scenarios.sc2), s.scenarios.sc2.reason,
@@ -2730,8 +2730,8 @@ function exportCSV() {
   const csvString = `\uFEFF` + headers.map(csvCell).join(',') + `\n` + row.map(csvCell).join(',') + `\n`;
   const cls = (s.student.className || `班級`).trim();
   const seat = (s.student.seatNo || `座號`).trim();
-  const name = (s.student.studentName || `學生`).trim();
-  const filename = `01吃這件事學習單_${cls}_${seat}_${name}.csv`.replace(/[/\\?%*:|"<>]/g, '_');
+  const studentId = (s.student.studentId || `學號`).trim();
+  const filename = `01吃這件事學習單_${cls}_${seat}_${studentId}.csv`.replace(/[/\\?%*:|"<>]/g, '_');
 
   if (window.notebookAppApi && typeof window.notebookAppApi.triggerFileDownload === 'function') {
     window.notebookAppApi.triggerFileDownload({
@@ -2759,7 +2759,7 @@ function exportCSV() {
 function loadSampleData() {
   const todayStr = new Date().toISOString().slice(0, 10);
   appState = {
-    student: { className: `802`, seatNo: `07`, studentName: `林品妤`, date: todayStr, hungerMood: `不餓但有點嘴饞` },
+    student: { className: `802`, seatNo: `07`, studentId: `80207`, date: todayStr, hungerMood: `不餓但有點嘴饞` },
     motives: [`肚子餓需要能量`, `心情不好想療癒`, `跟朋友聚會聊天`],
     motiveText: `平日中午是肚子真的餓，想要快速補充體力；但放學或週末跟朋友在一起時，吃東西變成一種聊天陪伴的儀式感。`,
     tokenId: `onigiri`,
