@@ -1,0 +1,269 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function teacherDocument() {
+      return /databases/$(database)/documents/teachers/$(request.auth.uid);
+    }
+
+    function isTeacher() {
+      return signedIn()
+        && exists(teacherDocument())
+        && get(teacherDocument()).data.active == true;
+    }
+
+    function activityDocument(activityCode) {
+      return /databases/$(database)/documents/activities/$(activityCode);
+    }
+
+    function activityIsOpen(activityCode) {
+      return exists(activityDocument(activityCode))
+        && get(activityDocument(activityCode)).data.isOpen == true;
+    }
+
+    function validNewActivity() {
+      let data = request.resource.data;
+      return data.keys().hasAll([
+          'className', 'title', 'seatMax', 'studentIdLength', 'isOpen',
+          'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'className', 'title', 'seatMax', 'studentIdLength', 'isOpen',
+          'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.className is string
+        && data.className.size() > 0
+        && data.className.size() <= 20
+        && data.title is string
+        && data.title.size() > 0
+        && data.title.size() <= 40
+        && data.seatMax is int
+        && data.seatMax >= 1
+        && data.seatMax <= 99
+        && data.studentIdLength is int
+        && data.studentIdLength >= 1
+        && data.studentIdLength <= 20
+        && data.isOpen is bool
+        && data.createdBy == request.auth.uid
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function validActivityStatusUpdate() {
+      return request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['isOpen', 'updatedAt'])
+        && request.resource.data.isOpen is bool
+        && request.resource.data.updatedAt is timestamp;
+    }
+
+    function identityClaimDocument(activityCode, claimId) {
+      return /databases/$(database)/documents/activities/$(activityCode)/identityClaims/$(claimId);
+    }
+
+    function validIdentityClaim(activityCode, claimId) {
+      let data = request.resource.data;
+      return data.keys().hasAll([
+          'ownerUid', 'activityCode', 'claimType', 'claimValue', 'active', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerUid', 'activityCode', 'claimType', 'claimValue', 'active', 'updatedAt',
+          'releasedAt', 'releasedBy'
+        ])
+        && data.ownerUid is string
+        && data.activityCode == activityCode
+        && data.claimType in ['seat', 'studentId']
+        && data.claimValue is string
+        && data.active is bool
+        && data.updatedAt is timestamp
+        && (
+          (data.claimType == 'seat'
+            && claimId == 'seat_' + data.claimValue
+            && data.claimValue.matches('^(0[1-9]|[1-9][0-9])$')
+            && int(data.claimValue) <= get(activityDocument(activityCode)).data.seatMax)
+          ||
+          (data.claimType == 'studentId'
+            && claimId == 'student_' + data.claimValue
+            && data.claimValue.matches('^[0-9]+$')
+            && data.claimValue.size() == get(activityDocument(activityCode)).data.studentIdLength)
+        );
+    }
+
+    function claimOwnedAfter(activityCode, claimId, ownerUid) {
+      let claim = getAfter(identityClaimDocument(activityCode, claimId));
+      return claim.data.ownerUid == ownerUid && claim.data.active == true;
+    }
+
+    function responseHasIdentityClaims(activityCode) {
+      let data = request.resource.data;
+      return claimOwnedAfter(activityCode, 'seat_' + data.seatNo, request.auth.uid)
+        && claimOwnedAfter(activityCode, 'student_' + data.studentId, request.auth.uid);
+    }
+
+    function claimMatchesReleasedResponse(activityCode) {
+      let data = request.resource.data;
+      let response = getAfter(/databases/$(database)/documents/activities/$(activityCode)/responses/$(data.ownerUid));
+      return response.data.ownerUid == data.ownerUid
+        && response.data.activityCode == activityCode
+        && response.data.identityActive == false
+        && (
+          (data.claimType == 'seat' && response.data.seatNo == data.claimValue)
+          || (data.claimType == 'studentId' && response.data.studentId == data.claimValue)
+        );
+    }
+
+    function claimMatchesActiveResponse(activityCode) {
+      let data = request.resource.data;
+      let response = getAfter(/databases/$(database)/documents/activities/$(activityCode)/responses/$(request.auth.uid));
+      return response.data.ownerUid == request.auth.uid
+        && response.data.activityCode == activityCode
+        && response.data.identityActive == true
+        && (
+          (data.claimType == 'seat' && response.data.seatNo == data.claimValue)
+          || (data.claimType == 'studentId' && response.data.studentId == data.claimValue)
+        );
+    }
+
+    function validStudentResponse(activityCode) {
+      let data = request.resource.data;
+      let activity = get(activityDocument(activityCode)).data;
+      return data.keys().hasAll([
+          'ownerUid', 'activityCode', 'className', 'seatNo', 'studentId',
+          'responseDate', 'state', 'identityActive', 'version', 'updatedAt', 'updatedAtClient'
+        ])
+        && data.keys().hasOnly([
+          'ownerUid', 'activityCode', 'className', 'seatNo', 'studentId',
+          'responseDate', 'state', 'identityActive', 'identityReleasedAt', 'identityReleasedBy',
+          'version', 'updatedAt', 'updatedAtClient'
+        ])
+        && data.ownerUid == request.auth.uid
+        && data.activityCode == activityCode
+        && data.className is string
+        && data.className == activity.className
+        && data.seatNo is string
+        && data.seatNo.matches('^(0[1-9]|[1-9][0-9])$')
+        && int(data.seatNo) >= 1
+        && int(data.seatNo) <= activity.seatMax
+        && data.studentId is string
+        && data.studentId.size() == activity.studentIdLength
+        && data.studentId.matches('^[0-9]+$')
+        && data.responseDate is string
+        && data.responseDate.size() <= 20
+        && data.state is map
+        && data.state.student is map
+        && data.state.student.className == data.className
+        && data.state.student.seatNo == data.seatNo
+        && data.state.student.studentId == data.studentId
+        && data.identityActive is bool
+        && data.version is int
+        && data.version >= 1
+        && data.updatedAt is timestamp
+        && data.updatedAtClient is string
+        && data.updatedAtClient.size() <= 40;
+    }
+
+    match /teachers/{teacherId} {
+      allow get: if signedIn() && request.auth.uid == teacherId;
+      allow list: if false;
+      allow create, update, delete: if false;
+    }
+
+    match /activities/{activityCode} {
+      allow get: if signedIn();
+      allow list, delete: if isTeacher();
+      allow create: if isTeacher() && validNewActivity();
+      allow update: if isTeacher() && validActivityStatusUpdate();
+
+      match /responses/{responseId} {
+        allow create: if signedIn()
+          && activityIsOpen(activityCode)
+          && request.auth.uid == responseId
+          && request.resource.data.identityActive == true
+          && request.resource.data.version == 1
+          && responseHasIdentityClaims(activityCode)
+          && validStudentResponse(activityCode);
+
+        allow get: if isTeacher()
+          || (signedIn() && request.auth.uid == responseId);
+        allow list: if isTeacher();
+
+        allow update: if (
+          signedIn()
+            && activityIsOpen(activityCode)
+            && request.auth.uid == responseId
+            && resource.data.ownerUid == request.auth.uid
+            && request.resource.data.ownerUid == resource.data.ownerUid
+            && request.resource.data.activityCode == resource.data.activityCode
+            && request.resource.data.identityActive == true
+            && request.resource.data.version == (
+              resource.data.keys().hasAll(['version']) ? resource.data.version + 1 : 1
+            )
+            && responseHasIdentityClaims(activityCode)
+            && validStudentResponse(activityCode)
+        ) || (
+          isTeacher()
+            && request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(['identityActive', 'identityReleasedAt', 'identityReleasedBy'])
+            && request.resource.data.identityActive == false
+            && request.resource.data.identityReleasedAt is timestamp
+            && request.resource.data.identityReleasedBy == request.auth.uid
+        );
+
+        allow delete: if isTeacher();
+      }
+
+      match /identityClaims/{claimId} {
+        allow get, list: if isTeacher();
+
+        allow create: if validIdentityClaim(activityCode, claimId)
+          && (
+            (signedIn()
+              && !isTeacher()
+              && activityIsOpen(activityCode)
+              && request.resource.data.ownerUid == request.auth.uid
+              && request.resource.data.active == true
+              && claimMatchesActiveResponse(activityCode))
+            ||
+            (isTeacher()
+              && request.resource.data.active == false
+              && request.resource.data.releasedAt is timestamp
+              && request.resource.data.releasedBy == request.auth.uid
+              && claimMatchesReleasedResponse(activityCode))
+          );
+
+        allow update: if validIdentityClaim(activityCode, claimId)
+          && request.resource.data.activityCode == resource.data.activityCode
+          && request.resource.data.claimType == resource.data.claimType
+          && request.resource.data.claimValue == resource.data.claimValue
+          && (
+            (signedIn()
+              && !isTeacher()
+              && activityIsOpen(activityCode)
+              && request.resource.data.ownerUid == request.auth.uid
+              && request.resource.data.active == true
+              && claimMatchesActiveResponse(activityCode)
+              && (
+                resource.data.ownerUid == request.auth.uid
+                || resource.data.active == false
+              )
+              && request.resource.data.diff(resource.data).affectedKeys()
+                .hasOnly(['ownerUid', 'active', 'updatedAt']))
+            ||
+            (isTeacher()
+              && request.resource.data.ownerUid == resource.data.ownerUid
+              && request.resource.data.active == false
+              && request.resource.data.releasedAt is timestamp
+              && request.resource.data.releasedBy == request.auth.uid
+              && claimMatchesReleasedResponse(activityCode)
+              && request.resource.data.diff(resource.data).affectedKeys()
+                .hasOnly(['active', 'updatedAt', 'releasedAt', 'releasedBy']))
+          );
+
+        allow delete: if false;
+      }
+    }
+  }
+}

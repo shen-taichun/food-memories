@@ -1,0 +1,21 @@
+{
+  "name": "food-memories-classroom",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test:rules": "node scripts/run-firestore-rules-tests.mjs"
+  },
+  "dependencies": {
+    "firebase": "^13.5.0"
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "^6.0.0",
+    "dotenv": "^18.0.10",
+    "firebase-tools": "^15.39.0",
+    "vite": "^8.4.2"
+  }
+}

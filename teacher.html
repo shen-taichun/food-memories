@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex,nofollow">
+  <title>教師後台｜吃這件事</title>
+  <link rel="stylesheet" href="./teacher.css">
+  <script type="module" src="./src/teacher.js"></script>
+</head>
+<body>
+  <main class="teacher-shell">
+    <section class="auth-card" id="login-panel">
+      <p class="eyebrow">TEACHER CONSOLE</p>
+      <h1>「吃這件事」教師後台</h1>
+      <p class="muted">請使用已授權的教師 Google 帳號登入。</p>
+      <button class="button primary" id="google-login" type="button">使用 Google 帳號登入</button>
+      <p class="status-message" id="login-status" aria-live="polite"></p>
+    </section>
+
+    <section class="auth-card" id="pending-panel" hidden>
+      <p class="eyebrow">FIRST-TIME SETUP</p>
+      <h1>教師帳號尚未授權</h1>
+      <p>請將下方 UID 登記為此專案的教師。UID 不是密碼，但不需貼到對話中。</p>
+      <div class="uid-box"><code id="teacher-uid"></code><button class="button" id="copy-uid" type="button">複製 UID</button></div>
+      <p class="muted">完成 Firestore 的教師文件設定後，按下重新檢查。</p>
+      <div class="button-row"><button class="button primary" id="retry-teacher" type="button">重新檢查</button><button class="button" id="pending-signout" type="button">登出</button></div>
+      <p class="status-message" id="pending-status" aria-live="polite"></p>
+    </section>
+
+    <section id="dashboard" hidden>
+      <header class="topbar">
+        <div>
+          <p class="eyebrow">TEACHER CONSOLE</p>
+          <h1>吃這件事｜教師後台</h1>
+        </div>
+        <div class="topbar-actions">
+          <span class="live-dot">即時更新</span>
+          <span id="teacher-account" class="account"></span>
+          <button class="button" id="signout" type="button">登出</button>
+        </div>
+      </header>
+
+      <section class="activity-tools">
+        <form id="activity-form" class="activity-form">
+          <div class="field"><label for="activity-class">班級</label><input id="activity-class" required placeholder="例如：802" maxlength="20"></div>
+          <div class="field"><label for="activity-title">活動名稱</label><input id="activity-title" required value="吃這件事" maxlength="40"></div>
+          <div class="field"><label for="activity-seat-max">座號上限</label><input id="activity-seat-max" required type="number" value="30" min="1" max="99"></div>
+          <div class="field"><label for="activity-id-length">學號長度</label><input id="activity-id-length" required type="number" value="5" min="1" max="20"></div>
+          <button class="button primary" type="submit">建立活動代碼</button>
+        </form>
+        <p class="status-message" id="activity-status" aria-live="polite"></p>
+      </section>
+
+      <div class="dashboard-grid">
+        <aside class="sidebar">
+          <div class="section-heading"><div><p class="eyebrow">CLASSES</p><h2>班級活動</h2></div><span class="count-pill" id="activity-count">0</span></div>
+          <div class="activity-list" id="activity-list"></div>
+        </aside>
+
+        <section class="results" id="results-panel" hidden>
+          <div class="activity-heading">
+            <div><p class="eyebrow" id="selected-code"></p><h2 id="selected-title"></h2><p class="muted" id="selected-meta"></p></div>
+            <div class="button-row"><button class="button" id="copy-activity-code" type="button">複製活動代碼</button><button class="button" id="toggle-activity" type="button"></button><button class="button danger" id="delete-activity" type="button">刪除活動</button></div>
+          </div>
+
+          <div class="summary-row">
+            <div class="summary"><span>已連線作答</span><strong id="response-count">0</strong></div>
+            <div class="summary"><span>目前題目已作答</span><strong id="answered-count">0</strong></div>
+            <div class="summary"><span>最後更新</span><strong id="last-updated">—</strong></div>
+          </div>
+
+          <div class="display-controls">
+            <div class="control-group"><span>畫面顯示</span><button class="segmented active" data-content-mode="all" aria-pressed="true" type="button">統計＋個別</button><button class="segmented" data-content-mode="chart" aria-pressed="false" type="button">只看統計</button></div>
+            <div class="control-group"><span>身分</span><button class="segmented active" data-identity-mode="anonymous" aria-pressed="true" type="button">匿名</button><button class="segmented" data-identity-mode="seat" aria-pressed="false" type="button">班級座號</button></div>
+          </div>
+          <p class="identity-limit-note">匿名登入可避免要求學生建立帳號，但只能確認同一個瀏覽器登入身分，無法完全驗證實際作答者本人。</p>
+
+          <div class="question-tabs" id="question-tabs" aria-label="題目選擇"></div>
+
+          <section class="chart-panel">
+            <div class="section-heading"><div><p class="eyebrow" id="question-number"></p><h2 id="question-title"></h2></div><span class="count-pill" id="question-total">0 份</span></div>
+            <div class="chart" id="question-chart"></div>
+          </section>
+
+          <section class="answers-panel" id="answers-panel">
+            <div class="section-heading"><div><p class="eyebrow">INDIVIDUAL ANSWERS</p><h2>本題個別作答</h2></div><span class="muted" id="identity-caption">目前以匿名顯示</span></div>
+            <div class="table-wrap" id="answer-table-wrap"><table><thead><tr><th>身分</th><th>本題作答</th><th>更新時間</th><th>身分管理</th></tr></thead><tbody id="answer-rows"></tbody></table></div>
+            <div class="face-answer-grid" id="face-answer-grid" hidden></div>
+          </section>
+        </section>
+
+        <section class="empty-state" id="empty-state"><h2>先建立或選擇一個班級活動</h2><p class="muted">學生加入活動並逐題作答後，統計結果會自動出現在這裡。</p></section>
+      </div>
+    </section>
+  </main>
+
+  <dialog class="face-dialog" id="face-dialog" aria-labelledby="face-dialog-title">
+    <div class="face-dialog-header"><h2 id="face-dialog-title">表情畫</h2><button class="button" id="face-dialog-close" type="button">關閉</button></div>
+    <canvas id="face-dialog-canvas" width="320" height="320" aria-label="學生飲食記憶表情畫放大圖"></canvas>
+  </dialog>
+</body>
+</html>
+

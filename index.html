@@ -10,6 +10,8 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@700;800;900&family=Noto+Sans+TC:wght@400;500;700;900&family=Space+Mono:wght@400;700&family=Work+Sans:wght@400;600&display=swap" rel="stylesheet">
 <script src="https://unpkg.com/lucide@1.43.0/dist/umd/lucide.min.js"></script>
+<script type="module" src="./src/firebase.js"></script>
+<script type="module" src="./src/student-cloud.js"></script>
 <style>
 :root {
   color-scheme: light;
@@ -466,6 +468,41 @@ button, input, select, textarea {
   grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr));
   gap: var(--space-md);
   align-items: end;
+}
+
+.activity-connect {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--space-sm);
+  align-items: end;
+}
+
+.activity-connect .field-group {
+  min-width: 0;
+}
+
+.sync-status {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--on-surface-variant);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.sync-status[data-status="synced"],
+.sync-status[data-status="ready"] {
+  color: var(--positive);
+}
+
+.sync-status[data-status="error"] {
+  color: var(--warning);
+}
+
+@media (max-width: 540px) {
+  .activity-connect {
+    grid-template-columns: 1fr;
+  }
 }
 
 .field-group {
@@ -1329,17 +1366,25 @@ button, input, select, textarea {
       </div>
 
       <div class="form-grid">
+        <div class="activity-connect">
+          <div class="field-group">
+            <label class="field-label" for="input-activity-code">活動代碼 <span class="field-hint">由老師提供</span></label>
+            <input type="text" id="input-activity-code" class="text-input" placeholder="例如：8K3P27" maxlength="8" autocomplete="off" autocapitalize="characters">
+          </div>
+          <button type="button" class="btn btn-blue" id="join-activity-btn" onclick="joinClassActivity()">加入班級活動</button>
+        </div>
+        <p class="sync-status" id="cloud-sync-status" data-status="local" aria-live="polite">正在準備雲端同步…</p>
         <div class="field-group">
           <label class="field-label" for="input-class">班級 <span class="field-hint">必填</span></label>
-          <input type="text" id="input-class" class="text-input" placeholder="例如：802 或 高一忠" oninput="updateStudentField('className', this.value)">
+          <input type="text" id="input-class" class="text-input" placeholder="加入活動後自動帶入" readonly>
         </div>
         <div class="field-group">
           <label class="field-label" for="input-seat">座號 <span class="field-hint">必填</span></label>
-          <input type="text" id="input-seat" class="text-input" placeholder="例如：05" oninput="updateStudentField('seatNo', this.value)">
+          <input type="text" id="input-seat" class="text-input" placeholder="例如：05" inputmode="numeric" maxlength="2" oninput="updateStudentField('seatNo', this.value)" onchange="normalizeSeatInput(this)">
         </div>
         <div class="field-group">
           <label class="field-label" for="input-student-id">學號 <span class="field-hint">必填</span></label>
-          <input type="text" id="input-student-id" class="text-input" placeholder="請輸入學號" oninput="updateStudentField('studentId', this.value)">
+          <input type="text" id="input-student-id" class="text-input" placeholder="請輸入學號" inputmode="numeric" oninput="updateStudentField('studentId', this.value)">
         </div>
         <div class="field-group">
           <label class="field-label" for="input-date">作答日期</label>
@@ -1881,6 +1926,7 @@ const REFLECTION_CHIPS = [
 let currentStage = 1;
 let activeScenarioId = `sc1`;
 let flippedCards = {}; // cardId -> boolean
+let joinedActivityContext = null;
 
 let appState = createDefaultState();
 
@@ -1914,8 +1960,14 @@ function scheduleSave() {
   if (saveTimer) clearTimeout(saveTimer);
   saveTimer = setTimeout(async function() {
     try {
-      if (window.notebookAppApi && typeof window.notebookAppApi.setAppState === 'function') {
-        await window.notebookAppApi.setAppState(appState);
+      const cloudReady = window.foodMemoriesCloud && typeof window.foodMemoriesCloud.queueState === 'function';
+      if (cloudReady) {
+        window.foodMemoriesCloud.queueState(appState);
+      } else {
+        localStorage.setItem('food-memories-state', JSON.stringify(appState));
+        if (window.notebookAppApi && typeof window.notebookAppApi.setAppState === 'function') {
+          await window.notebookAppApi.setAppState(appState);
+        }
       }
     } catch (err) {
       // ignore sandbox save errors gracefully
@@ -1925,6 +1977,14 @@ function scheduleSave() {
 
 async function loadInitialState() {
   try {
+    if (window.foodMemoriesCloud && typeof window.foodMemoriesCloud.queueState === 'function') return;
+    const localSaved = localStorage.getItem('food-memories-state');
+    if (localSaved) {
+      const parsedLocal = JSON.parse(localSaved);
+      if (parsedLocal && typeof parsedLocal === 'object') {
+        appState = mergeDeep(createDefaultState(), parsedLocal);
+      }
+    }
     if (window.notebookAppApi && typeof window.notebookAppApi.getAppState === 'function') {
       const saved = await window.notebookAppApi.getAppState();
       if (saved && typeof saved === 'object') {
@@ -1950,6 +2010,12 @@ function mergeDeep(target, source) {
 
 // ==================== INITIALIZATION ====================
 document.addEventListener('DOMContentLoaded', async function() {
+  window.addEventListener('food-memories:activity-joined', applyJoinedActivity);
+  window.addEventListener('food-memories:response-loaded', applyCloudResponse);
+  window.addEventListener('food-memories:identity-context-empty', applyEmptyIdentityContext);
+  window.addEventListener('food-memories:response-conflict', function() {
+    showBanner('偵測到本機與雲端作答衝突，兩份資料均已保留，請先停止作答並請教師協助。', true);
+  });
   await loadInitialState();
   syncInputsFromState();
   renderAll();
@@ -1963,6 +2029,59 @@ document.addEventListener('DOMContentLoaded', async function() {
     window.notebookAppApi.notifyAppReady();
   }
 });
+
+async function joinClassActivity() {
+  const input = document.getElementById('input-activity-code');
+  const button = document.getElementById('join-activity-btn');
+  const code = input ? input.value : '';
+  if (!window.foodMemoriesCloud || typeof window.foodMemoriesCloud.joinActivity !== 'function') {
+    showBanner('雲端同步尚未準備完成，請稍後再試一次。', true);
+    return;
+  }
+  if (button) button.disabled = true;
+  try {
+    await window.foodMemoriesCloud.joinActivity(code);
+    hideBanner();
+  } catch (err) {
+    showBanner(err && err.message ? err.message : '無法加入活動，請確認代碼。', true);
+  } finally {
+    if (button) button.disabled = false;
+  }
+}
+
+function applyJoinedActivity(event) {
+  const activity = event.detail || {};
+  joinedActivityContext = activity;
+  const input = document.getElementById('input-activity-code');
+  const studentIdInput = document.getElementById('input-student-id');
+  if (input) input.value = activity.code || '';
+  if (studentIdInput && activity.studentIdLength) studentIdInput.maxLength = activity.studentIdLength;
+  appState.student.className = activity.className || appState.student.className;
+  setInputVal('input-class', appState.student.className);
+  scheduleSave();
+}
+
+function applyCloudResponse(event) {
+  const cloudState = event.detail && event.detail.state;
+  if (!cloudState || typeof cloudState !== 'object') return;
+  appState = mergeDeep(createDefaultState(), cloudState);
+  syncInputsFromState();
+  renderAll();
+  if (!(event.detail && event.detail.conflict)) {
+    showBanner('已載入這位學生在本活動的作答，可以繼續修改。', false);
+  }
+}
+
+function applyEmptyIdentityContext(event) {
+  const identity = event.detail || {};
+  const freshState = createDefaultState();
+  freshState.student.className = identity.className || joinedActivityContext?.className || '';
+  freshState.student.seatNo = identity.seatNo || '';
+  freshState.student.studentId = identity.studentId || '';
+  appState = freshState;
+  syncInputsFromState();
+  renderAll();
+}
 
 function syncInputsFromState() {
   setInputVal('input-class', appState.student.className);
@@ -2051,6 +2170,24 @@ function updateProgress() {
 // ==================== STAGE 1 & 2 HANDLERS ====================
 function updateStudentField(field, value) {
   appState.student[field] = value;
+  scheduleSave();
+}
+
+function normalizeSeatInput(input) {
+  const raw = String(input.value || '').trim();
+  const seat = Number(raw);
+  const seatMax = Number(joinedActivityContext?.seatMax || 0);
+  if (!/^\d{1,2}$/.test(raw) || !Number.isInteger(seat) || seat < 1 || seat > seatMax) {
+    appState.student.seatNo = '';
+    input.value = '';
+    showBanner(`座號須為 1～${seatMax || '活動上限'}，不可填 00 或超過上限。`, true);
+    scheduleSave();
+    return;
+  }
+  const normalized = String(seat).padStart(2, '0');
+  appState.student.seatNo = normalized;
+  input.value = normalized;
+  hideBanner();
   scheduleSave();
 }
 
